@@ -249,6 +249,59 @@ class TestRefreshScriptContracts(unittest.TestCase):
             self.assertIn("system-wallpaper.png", logged)
             self.assertIn("killall: WallpaperAgent", logged)
 
+    def test_failed_live_render_exits_nonzero_and_preserves_existing_wallpaper(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            work = tmp_path / "wc"
+            work.mkdir()
+            script = work / "refresh-system-wallpaper.sh"
+            shutil.copy2(WALLPAPER_DIR / "refresh-system-wallpaper.sh", script)
+            fake_bin = tmp_path / "bin"
+            fake_bin.mkdir()
+            for tool in ("osascript", "killall"):
+                stub = fake_bin / tool
+                stub.write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
+                stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
+            fake_date = fake_bin / "date"
+            fake_date.write_text(
+                "#!/bin/bash\n"
+                "case \"$*\" in\n"
+                "  *+%Y-%m-%d*) echo 2026-06-01 ;;\n"
+                "  *+%Y*) echo 2026 ;;\n"
+                "  *+%m*) echo 06 ;;\n"
+                "  *+%d*) echo 02 ;;\n"
+                "  *) echo '2026-06-01 00:04:00' ;;\n"
+                "esac\n",
+                encoding="utf-8",
+            )
+            fake_date.chmod(fake_date.stat().st_mode | stat.S_IXUSR)
+            fake_perl = fake_bin / "perl"
+            fake_perl.write_text(
+                "#!/bin/bash\n"
+                "out=\"\"\n"
+                "for arg in \"$@\"; do\n"
+                "  case \"$arg\" in --screenshot=*) out=\"${arg#--screenshot=}\" ;; esac\n"
+                "done\n"
+                "if [[ \"${MOCK_RENDER:-empty}\" == \"zero\" && -n \"$out\" ]]; then : > \"$out\"; fi\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            fake_perl.chmod(fake_perl.stat().st_mode | stat.S_IXUSR)
+
+            live_dir = work / "out" / "live"
+            live_dir.mkdir(parents=True)
+            out_png = live_dir / "system-wallpaper.png"
+            out_png.write_bytes(b"PREVIOUS-GOOD-PNG")
+            stale_tmp = live_dir / "system-wallpaper.png.tmp.png"
+            stale_tmp.write_bytes(b"STALE-TMP-BYTES")
+
+            env = dict(os.environ, PATH=f"{fake_bin}:/usr/bin:/bin:/usr/sbin:/sbin", MOCK_RENDER="zero")
+            result = subprocess.run([str(script)], env=env, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(out_png.read_bytes(), b"PREVIOUS-GOOD-PNG")
+            self.assertFalse(stale_tmp.exists())
+            self.assertFalse((live_dir / "staged-2026-06-01.png").exists())
+
 
 class TestHygieneCheckers(unittest.TestCase):
     def test_public_hygiene_detects_leaks_and_allows_placeholders(self) -> None:
