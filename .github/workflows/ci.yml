@@ -21,9 +21,11 @@ jobs:
           filter: blob:none
       - run: python3 scripts/check_binary_ratchet.py
       - run: python3 scripts/check_code_comments.py --ratchet
-      - run: python3 -m py_compile scripts/*.py
+      - run: python3 scripts/check_public_hygiene.py
+      - run: python3 -m py_compile scripts/*.py tests/*.py
+      - run: python3 -m unittest discover -s tests -v
       - name: Shell syntax checks
         run: |
-          for f in wallpaper-calendar/*.sh .agents/skills/verify-public-tools/scripts/wallpaper-shot; do
+          for f in wallpaper-calendar/*.sh; do
             bash -n "$f"
           done

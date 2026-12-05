@@ -3,7 +3,12 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 python3 "$ROOT/scripts/check_binary_ratchet.py" --repo "$ROOT"
 python3 "$ROOT/scripts/check_code_comments.py" --root "$ROOT" --ratchet
-python3 -m py_compile "$ROOT"/scripts/*.py
-for f in "$ROOT"/wallpaper-calendar/*.sh "$ROOT/.agents/skills/verify-public-tools/scripts/wallpaper-shot"; do
+python3 "$ROOT/scripts/check_public_hygiene.py" --repo "$ROOT"
+python3 -m py_compile "$ROOT"/scripts/*.py "$ROOT"/tests/*.py
+python3 -m unittest discover -s "$ROOT/tests" -v
+for f in "$ROOT"/wallpaper-calendar/*.sh; do
   bash -n "$f"
 done
+if command -v swiftc >/dev/null 2>&1; then
+  swiftc -parse "$ROOT/wallpaper-calendar/watch-display-changes.swift"
+fi
